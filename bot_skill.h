@@ -67,6 +67,20 @@ typedef struct
    float track_sound_time_min; // how long bot tracks one sound
    float track_sound_time_max;
 
+   // --- Adrenaline Gamer additions (appended so old positional tables still line up) ---
+
+   // movement (bot_agmove.cpp)
+   int bhop_frequency;      // how often (out of 100 checks, ~2 per second) the bot starts a bunny-hop chain when the path allows it
+   float bhop_efficiency;   // 0..1, how close the air-strafe angle is to optimal
+   float bhop_max_speed;    // bot stops gaining speed above this many times sv_maxspeed
+   int bhop_late_jump;      // how often (out of 100 landings) the jump comes 1-3 frames late (loses speed)
+   qboolean bhop_in_combat; // keep bunny-hopping while fighting
+
+   // aiming (bot_combat.cpp)
+   float aim_track_error;   // degrees, steady error while tracking a target
+   float aim_flick_error;   // degrees, extra error right after acquiring a target or when it changes direction
+   float aim_settle_time;   // seconds for the extra error to settle
+
 } bot_skill_settings_t;
 
 extern bot_skill_settings_t skill_settings[5];

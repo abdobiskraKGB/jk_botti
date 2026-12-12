@@ -23,6 +23,7 @@
 #include "bot_sound.h"
 #include "bot_trace.h"
 #include "player.h"
+#include "bot_ag.h"
 
 extern bot_weapon_t weapon_defs[MAX_WEAPONS];
 extern qboolean b_observer_mode;
@@ -1994,6 +1995,105 @@ static void BotShootAtEnemyExecuteFire(bot_t &pBot, const Vector &v_enemy_aimpos
 }
 
 
+// Human aiming error (AG humanize):
+//  * a flick error when a new target is acquired or the target suddenly
+//    changes direction (strafe switch, jump), settling over aim_settle_time
+//  * a small wandering tracking error (Ornstein-Uhlenbeck process) that grows
+//    when the bot itself moves fast or is in the air
+static float GaussLike(void)
+{
+   // sum of three uniforms: mean 0, std ~1
+   return (RANDOM_FLOAT2(-1.0f, 1.0f) + RANDOM_FLOAT2(-1.0f, 1.0f) + RANDOM_FLOAT2(-1.0f, 1.0f)) * 1.0f;
+}
+
+static void BotApplyHumanAimError(bot_t &pBot, Vector &enemy_angle)
+{
+   if (jk_botti_ag_humanize.value <= 0.0f)
+      return;
+
+   edict_t *pEdict = pBot.pEdict;
+   edict_t *pEnemy = pBot.pBotEnemy;
+   const bot_skill_settings_t &sk = skill_settings[pBot.bot_skill];
+
+   float now = gpGlobals->time;
+   float dt = now - pBot.aim_err_time;
+
+   if (dt < 0.0f || dt > 0.5f)
+      dt = 0.5f;
+
+   pBot.aim_err_time = now;
+
+   if (pBot.aim_err_target != pEnemy)
+   {
+      // new target: the first move of the mouse is never exact
+      float a = RANDOM_FLOAT2(0.0f, 6.2831853f);
+
+      pBot.aim_err_target = pEnemy;
+      pBot.aim_flick_amount = 1.0f;
+      pBot.aim_flick_yaw = cosf(a);
+      pBot.aim_flick_pitch = sinf(a) * 0.5f;
+      pBot.aim_err_yaw = 0.0f;
+      pBot.aim_err_pitch = 0.0f;
+      pBot.aim_prev_target_vel = pEnemy->v.velocity;
+   }
+   else
+   {
+      // target switched direction: we lag behind it
+      Vector dv = pEnemy->v.velocity - pBot.aim_prev_target_vel;
+      float change = dv.Make2D().Length() + fabs(dv.z) * 0.5f;
+
+      pBot.aim_prev_target_vel = pEnemy->v.velocity;
+
+      if (change > 150.0f)
+      {
+         float amount = change / 600.0f;
+         if (amount > 1.0f)
+            amount = 1.0f;
+
+         if (amount > pBot.aim_flick_amount)
+         {
+            // error points to where the target was going (we keep tracking the old path)
+            Vector v_rel = -dv;
+            Vector v_to = pEnemy->v.origin - pEdict->v.origin;
+            Vector v_right = CrossProduct(v_to, Vector(0, 0, 1)).Normalize();
+            float lateral = DotProduct(v_rel, v_right);
+
+            pBot.aim_flick_amount = amount;
+            pBot.aim_flick_yaw = (lateral >= 0.0f) ? -1.0f : 1.0f;
+            pBot.aim_flick_pitch = (dv.z > 100.0f) ? -0.6f : RANDOM_FLOAT2(-0.3f, 0.3f);
+         }
+      }
+   }
+
+   // settle the flick
+   float settle = sk.aim_settle_time > 0.01f ? sk.aim_settle_time : 0.01f;
+   pBot.aim_flick_amount *= expf(-3.0f * dt / settle);
+
+   // wandering tracking error
+   float move = 1.0f;
+   float own_speed = pEdict->v.velocity.Make2D().Length();
+
+   if (pBot.f_max_speed > 1.0f && own_speed > pBot.f_max_speed)
+      move += 0.5f * (own_speed / pBot.f_max_speed - 1.0f);
+   if (!(pEdict->v.flags & FL_ONGROUND))
+      move += 0.5f;
+   if (move > 2.5f)
+      move = 2.5f;
+
+   const float tau = 0.4f;
+   float sigma = sk.aim_track_error * move;
+   float noise = sqrtf(2.0f * dt / tau);
+
+   pBot.aim_err_yaw += -pBot.aim_err_yaw / tau * dt + GaussLike() * sigma * noise;
+   pBot.aim_err_pitch += -pBot.aim_err_pitch / tau * dt + GaussLike() * sigma * 0.6f * noise;
+
+   float flick = sk.aim_flick_error * pBot.aim_flick_amount;
+
+   enemy_angle.y += pBot.aim_err_yaw + pBot.aim_flick_yaw * flick;
+   enemy_angle.x += pBot.aim_err_pitch + pBot.aim_flick_pitch * flick;
+}
+
+
 void BotShootAtEnemy( bot_t &pBot )
 {
    edict_t *pEdict = pBot.pEdict;
@@ -2030,6 +2130,9 @@ void BotShootAtEnemy( bot_t &pBot )
 
    // adjust the view angle pitch to aim correctly
    enemy_angle.x = -enemy_angle.x;
+
+   if(!pBot.b_combat_longjump)
+      BotApplyHumanAimError(pBot, enemy_angle);
 
    if(!pBot.b_combat_longjump)
    {

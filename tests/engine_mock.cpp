@@ -24,6 +24,8 @@
 #include "waypoint.h"
 #include "bot_sound.h"
 #include "player.h"
+#include "bot_ag.h"
+#include "bot_agmove.h"
 
 #include "engine_mock.h"
 
@@ -385,6 +387,39 @@ static int mock_mutil_GetUserMsgID(plid_t plid, const char *msgname, int *size)
 // ============================================================
 // Stub functions from other .cpp files
 // ============================================================
+
+// bot_ag.cpp / bot_agmove.cpp (weak: AG layer off, so legacy tests keep the
+// original jk_botti behaviour; tests that link bot_ag.o get the real ones)
+__attribute__((weak)) cvar_t jk_botti_difficulty   = { "jk_botti_difficulty",   "0", 0, 0, NULL };
+__attribute__((weak)) cvar_t jk_botti_ag_move      = { "jk_botti_ag_move",      "0", 0, 0, NULL };
+__attribute__((weak)) cvar_t jk_botti_ag_bhop      = { "jk_botti_ag_bhop",      "0", 0, 0, NULL };
+__attribute__((weak)) cvar_t jk_botti_ag_humanize  = { "jk_botti_ag_humanize",  "0", 0, 0, NULL };
+__attribute__((weak)) cvar_t jk_botti_ag_match     = { "jk_botti_ag_match",     "0", 0, 0, NULL };
+__attribute__((weak)) cvar_t jk_botti_ag_attackers = { "jk_botti_ag_attackers", "60", 0, 60, NULL };
+__attribute__((weak)) cvar_t jk_botti_ag_mode      = { "jk_botti_ag_mode",      "", 0, 0, NULL };
+__attribute__((weak)) qboolean g_ag_detected = FALSE;
+__attribute__((weak)) int g_ag_mode = AG_MODE_NONE;
+__attribute__((weak)) qboolean g_ag_match_running = FALSE;
+__attribute__((weak)) qboolean g_ag_bots_blocked = FALSE;
+__attribute__((weak)) void AG_RegisterCvars(void) {}
+__attribute__((weak)) void AG_GameInit(void) {}
+__attribute__((weak)) void AG_MapInit(void) {}
+__attribute__((weak)) void AG_OnEntitySpawn(edict_t *pent) { (void)pent; }
+__attribute__((weak)) void AG_UpdateMode(void) {}
+__attribute__((weak)) void AG_StartFrame(void) {}
+__attribute__((weak)) const char *AG_ModeName(int mode) { (void)mode; return "none"; }
+__attribute__((weak)) qboolean AG_IsRoundBased(void) { return FALSE; }
+__attribute__((weak)) qboolean AG_IsSpectator(const edict_t *pEdict) { (void)pEdict; return FALSE; }
+__attribute__((weak)) qboolean AG_IsObjectiveClassname(const char *c) { (void)c; return FALSE; }
+__attribute__((weak)) int AG_EffectiveSkillIndex(int i) { return i; }
+__attribute__((weak)) int AG_GetTeamNum(edict_t *pEdict) { (void)pEdict; return 0; }
+__attribute__((weak)) qboolean AG_GetObjective(bot_t &pBot, Vector &v, edict_t *&e, qboolean &u) { (void)pBot; (void)v; e = NULL; u = FALSE; return FALSE; }
+__attribute__((weak)) qboolean AG_UpdateObjectiveGoal(bot_t &pBot) { (void)pBot; return FALSE; }
+__attribute__((weak)) qboolean AG_SteerToObjective(bot_t &pBot) { (void)pBot; return FALSE; }
+__attribute__((weak)) qboolean AG_CombatNavigate(bot_t &pBot) { (void)pBot; return FALSE; }
+__attribute__((weak)) qboolean AG_AllowBotAdd(void) { return TRUE; }
+__attribute__((weak)) void BotAGMoveReset(bot_t &pBot) { (void)pBot; }
+__attribute__((weak)) void BotAGMovement(bot_t &pBot, float y, float &f, float &s, unsigned short &b) { (void)pBot; (void)y; (void)f; (void)s; (void)b; }
 
 // waypoint.cpp (weak: overridden by test_waypoint.cpp which #includes waypoint.cpp)
 __attribute__((weak)) int WaypointFindNearest(const Vector &v_origin, const Vector &v_offset,

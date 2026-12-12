@@ -66,6 +66,17 @@ Credits:
 --------------------
 2. What's new
 --------------------
+1.62-ag (Adrenaline Gamer edition):
+ * AG awareness (bot_ag.cpp): game type from sv_ag_gametype/sv_ag_gamemode,
+   agstart matches and tournament mode (jk_botti_ag_match), spectators in
+   arena/lms/lts, CTF flags and DOM control points as objectives.
+ * Movement layer (bot_agmove.cpp): world-space movement independent of aim,
+   hull-trace obstacle steering, purposeful bunny-hop/strafe-jump chains using
+   HL pmove air-strafe math (bot_agmove_math.h, verified by tests/sim_agmove).
+ * Human aim error model, no random jumps/ducks/pauses (jk_botti_ag_humanize).
+ * jk_botti_difficulty 1..5 forces all bots' skill live.
+ * See README_AG_ar.md (Arabic) for cvars and details.
+
 1.62:
  Bug fixes:
  * Fix sendto hook trampoline crash on CPUs with CET/IBT by adding endbr32

@@ -25,6 +25,7 @@
 #include "waypoint.h"
 #include "bot_weapons.h"
 #include "player.h"
+#include "bot_ag.h"
 
 #define Z_PREFIX
 #include "zlib/zlib.h"
@@ -429,6 +430,10 @@ void CollectMapSpawnItems(edict_t *pSpawn)
       flags |= W_FL_WEAPON;
    else if (strcmp("item_longjump", classname) == 0)
       flags |= W_FL_LONGJUMP;
+   else if (AG_IsObjectiveClassname(classname))
+   {
+      // AG CTF flag / DOM control point: plain waypoint right on it
+   }
    else
    {
       // check for func_recharge and func_healthcharger

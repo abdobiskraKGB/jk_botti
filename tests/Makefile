@@ -207,11 +207,24 @@ BOT_TRACE_OBJS = engine_mock.o test_bot_trace.o \
 test_bot_trace: $(BOT_TRACE_OBJS)
 	${CXX} $(COVERAGE_FLAGS) -o $@ $(BOT_TRACE_OBJS) -lm
 
-ALL_TESTS = test_name_sanitize test_posdata_list test_bot_combat test_bot_weapons test_util test_util_math test_bot_chat test_safe_snprintf test_random_num test_neuralnet test_geneticalg test_waypoint test_bot_navigate test_bot_skill test_bot_sound test_h_export test_bot_config_init test_bot_models test_bot_client test_bot test_commands test_dll test_engine test_bot_trace test_bot_query_hook test_bot_query_hook_linux test_bot_query_hook_win32 test_shim
+# Adrenaline Gamer layer (bot_ag.cpp, bot_agmove.cpp, bot_skill.cpp are #included)
+BOT_AG_OBJS = engine_mock.o test_bot_ag.o \
+	bot_trace.o bot_weapons.o util.o safe_snprintf.o random_num.o
+
+test_bot_ag: $(BOT_AG_OBJS)
+	${CXX} $(COVERAGE_FLAGS) -o $@ $(BOT_AG_OBJS) -lm
+
+# Offline HL pmove simulation of the bunny-hop controller (no engine)
+sim_agmove: sim_agmove.cpp ../bot_agmove_math.h
+	${CXX} -O2 -Wall -I.. $(COVERAGE_FLAGS) -o $@ $< -lm
+
+ALL_TESTS = test_bot_ag sim_agmove test_name_sanitize test_posdata_list test_bot_combat test_bot_weapons test_util test_util_math test_bot_chat test_safe_snprintf test_random_num test_neuralnet test_geneticalg test_waypoint test_bot_navigate test_bot_skill test_bot_sound test_h_export test_bot_config_init test_bot_models test_bot_client test_bot test_commands test_dll test_engine test_bot_trace test_bot_query_hook test_bot_query_hook_linux test_bot_query_hook_win32 test_shim
 
 all: $(ALL_TESTS)
 
 run: $(ALL_TESTS)
+	./test_bot_ag
+	./sim_agmove
 	./test_name_sanitize
 	./test_posdata_list
 	./test_bot_combat
@@ -244,6 +257,8 @@ run: $(ALL_TESTS)
 VALGRIND = valgrind --leak-check=full --error-exitcode=1
 
 valgrind: $(ALL_TESTS)
+	$(VALGRIND) ./test_bot_ag
+	$(VALGRIND) ./sim_agmove
 	$(VALGRIND) ./test_name_sanitize
 	$(VALGRIND) ./test_posdata_list
 	$(VALGRIND) ./test_bot_combat

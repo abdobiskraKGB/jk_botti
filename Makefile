@@ -41,6 +41,11 @@ else
 endif
 
 # Override make's built-in defaults (origin 'default') which ?= won't catch
+ifneq ($(OSTYPE),win32)
+ifeq ($(origin CXX),default)
+CXX = g++ -m32
+endif
+endif
 ifeq ($(origin CC),default)
 CC = gcc -m32
 endif
@@ -214,6 +219,8 @@ else
 # ----------------------------------------------------------------------------
 
 SRC = 	bot.cpp \
+	bot_ag.cpp \
+	bot_agmove.cpp \
 	bot_chat.cpp \
 	bot_client.cpp \
 	bot_combat.cpp \

@@ -19,6 +19,7 @@
 #include "bot_weapons.h"
 #include "bot_sound.h"
 #include "bot_trace.h"
+#include "bot_ag.h"
 
 
 extern WAYPOINT waypoints[MAX_WAYPOINTS];
@@ -728,7 +729,15 @@ static void BotFindWaypointGoal( bot_t &pBot )
    }
 
    // we couldn't find ANYTHING, go somewhere random
-   index = WaypointFindRandomGoal(pBot.pEdict, 0);
+   index = -1;
+
+   // AG humanize: players patrol the item spawns (armor, weapons, health),
+   // that's where the fights are; only sometimes go somewhere random
+   if (jk_botti_ag_humanize.value > 0.0f && RANDOM_LONG2(1, 100) <= 70)
+      index = WaypointFindRandomGoal(pBot.pEdict, W_FL_ARMOR | W_FL_WEAPON | W_FL_HEALTH, pBot.exclude_points);
+
+   if (index == -1)
+      index = WaypointFindRandomGoal(pBot.pEdict, 0);
 
    if (index != -1)
    {
@@ -1025,6 +1034,9 @@ static qboolean BotHeadTowardWaypointCheckUnderwaterExit(bot_t &pBot)
 static qboolean BotHeadTowardWaypointFindNextRoute(bot_t &pBot, qboolean waypoint_found)
 {
    int i;
+
+   // AG game mode objective (CTF flag, DOM control point) first
+   AG_UpdateObjectiveGoal(pBot);
 
    // if the bot doesn't have a goal waypoint then pick one...
    if ((pBot.waypoint_goal == -1 || pBot.pBotEnemy != NULL) &&

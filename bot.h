@@ -11,6 +11,7 @@
 #include "safe_snprintf.h"
 
 #include "compiler.h"
+#include "bot_agmove_math.h"
 
 
 //
@@ -73,6 +74,7 @@ typedef int BOOL;
 #define WPT_GOAL_LOCATION  8
 #define WPT_GOAL_TRACK_SOUND  9
 #define WPT_GOAL_ENEMY     10
+#define WPT_GOAL_OBJECTIVE 11  /* AG game mode objective (CTF flag, DOM point) */
 
 // instant damage (from cbase.h)
 #define DMG_CRUSH       (1 << 0) // crushed by falling or moving object
@@ -301,6 +303,42 @@ typedef struct
 
    qboolean b_set_special_shoot_angle;
    float f_special_shoot_angle;
+
+   // --- AG movement layer (bot_agmove.cpp) ---
+   agm_hop_state_t agm_hop;       // bunny-hop jump state machine
+   qboolean agm_hopping;          // a bunny-hop chain is active
+   float agm_hop_roll_time;       // next time to roll for starting a chain
+   float agm_hop_block_time;      // don't start a chain before this time
+   float agm_strafe_noise;        // smoothed human error on strafe angle (radians)
+   float agm_probe_time;          // next obstacle probe
+   float agm_avoid_target;        // wanted steering offset (degrees)
+   float agm_avoid_offset;        // current, smoothed steering offset (degrees)
+   float agm_avoid_hold_time;     // keep steering until this time
+   float agm_push_target;         // wall repulsion target (degrees)
+   float agm_push_offset;         // wall repulsion, smoothed (degrees)
+   int   agm_avoid_side;          // last side used to go around (+1 left, -1 right)
+   float agm_slow_since;          // time since we've been pushing but not moving
+   float agm_obstacle_jump_time;  // last purposeful hop over a low obstacle
+
+   // --- AG aiming (bot_combat.cpp) ---
+   edict_t *aim_err_target;       // target the error state belongs to
+   float aim_err_yaw;             // current aim error (degrees)
+   float aim_err_pitch;
+   float aim_err_time;            // last update time
+   float aim_flick_amount;        // remaining flick error (0..1)
+   float aim_flick_yaw;           // flick error direction (unit, degrees scale applied later)
+   float aim_flick_pitch;
+   Vector aim_prev_target_vel;    // to detect direction changes
+
+   // --- AG game mode state (bot_ag.cpp) ---
+   float ag_spectator_since;      // time we noticed being a spectator (0 = not)
+   float ag_objective_time;       // next objective re-evaluation
+   int   ag_role;                 // AG_ROLE_*
+   edict_t *ag_objective_ent;     // flag / control point we are going for (may be NULL)
+   qboolean ag_objective_urgent;  // carrying the flag, returning our flag, ...
+   qboolean agm_override;         // this frame: move in world direction below, whatever the aim
+   float agm_override_dx;
+   float agm_override_dy;
 
    bot_current_weapon_t current_weapon;  // one current weapon for each bot
    int m_rgAmmo[MAX_AMMO_SLOTS];  // total ammo amounts (1 array for each bot)

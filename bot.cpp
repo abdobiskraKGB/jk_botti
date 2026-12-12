@@ -21,6 +21,8 @@
 #include "bot_config_init.h"
 #include "bot_name_sanitize.h"
 #include "bot_trace.h"
+#include "bot_ag.h"
+#include "bot_agmove.h"
 
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -250,12 +252,30 @@ static void BotSpawnInit_BehaviorAndInventory( bot_t &pBot )
 }
 
 
+static void BotSpawnInit_AG( bot_t &pBot )
+{
+   BotAGMoveReset(pBot);
+
+   pBot.aim_err_target = NULL;
+   pBot.aim_err_yaw = 0.0f;
+   pBot.aim_err_pitch = 0.0f;
+   pBot.aim_err_time = 0.0f;
+   pBot.aim_flick_amount = 0.0f;
+   pBot.aim_flick_yaw = 0.0f;
+   pBot.aim_flick_pitch = 0.0f;
+   pBot.aim_prev_target_vel = Vector(0, 0, 0);
+
+   pBot.ag_objective_time = 0.0f;
+}
+
+
 static void BotSpawnInit( bot_t &pBot )
 {
    BotSpawnInit_TimersAndPhysics(pBot);
    BotSpawnInit_CombatState(pBot);
    BotSpawnInit_SpecialAbilities(pBot);
    BotSpawnInit_BehaviorAndInventory(pBot);
+   BotSpawnInit_AG(pBot);
 }
 
 
@@ -626,6 +646,9 @@ static void RecountTeams(void)
 //
 void BotCheckTeamplay(void)
 {
+   // AG sets the game type (and teamplay) when the game rules are installed
+   AG_UpdateMode();
+
    float f_team_play = CVAR_GET_FLOAT("mp_teamplay");  // teamplay enabled?
 
    if (f_team_play > 0.0f)
@@ -652,6 +675,10 @@ void BotCheckTeamplay(void)
             }
          }
       }
+
+      // AG CTF / Domination always use the "blue" and "red" teams
+      if (*g_team_list == 0 && (g_ag_mode == AG_MODE_CTF || g_ag_mode == AG_MODE_DOM))
+         safe_strcopy(g_team_list, sizeof(g_team_list), "blue;red");
 
       // Has the server set teams
       g_team_limit = ( *g_team_list != 0 );
@@ -983,6 +1010,12 @@ static void BotCreate_InitializeState(int index, edict_t *BotEnt,
 //
 void BotCreate( const char *skin, const char *name, int skill, int top_color, int bottom_color, int cfg_bot_index )
 {
+   if (!AG_AllowBotAdd())
+   {
+      UTIL_ConsolePrintf("AG match running: not adding bots (set jk_botti_ag_match 1 to allow).");
+      return;
+   }
+
    char c_skin[BOT_SKIN_LEN];
    char c_name[BOT_NAME_LEN];
    qboolean got_skill_arg = FALSE;
@@ -2096,7 +2129,9 @@ static void BotWanderFreeRoam(bot_t &pBot, float moved_distance)
 
    // should the bot pause for a while here?
    // (don't pause on ladders or while being "used"...
-   if (!pBot.b_on_ladder && (RANDOM_LONG2(1, 1000) <= skill_settings[pBot.bot_skill].pause_frequency))
+   // AG humanize: real players don't stop at random to look around
+   if (!pBot.b_on_ladder && jk_botti_ag_humanize.value <= 0.0f &&
+       (RANDOM_LONG2(1, 1000) <= skill_settings[pBot.bot_skill].pause_frequency))
    {
       // set the time that the bot will stop "pausing"
       pBot.f_pause_time = gpGlobals->time +
@@ -2224,9 +2259,21 @@ static void BotDoStrafeCombat_SelectDirection(bot_t &pBot)
    {
       if(pBot.f_strafe_time <= gpGlobals->time)
       {
-         pBot.f_strafe_time = gpGlobals->time + RANDOM_FLOAT2(0.5, 1.2);
-         pBot.f_strafe_direction = (RANDOM_LONG2(1, 100) <= 50) ? 1.0 : -1.0;
-         pBot.f_move_direction = (RANDOM_LONG2(1, 100) <= 50) ? 1.0 : -1.0;
+         if (jk_botti_ag_humanize.value > 0.0f)
+         {
+            // dodge pattern of a player: mostly switch side, keep pressure forward
+            pBot.f_strafe_time = gpGlobals->time + RANDOM_FLOAT2(0.25, 0.9);
+            pBot.f_strafe_direction = (pBot.f_strafe_direction > 0.0f) ?
+               ((RANDOM_LONG2(1, 100) <= 75) ? -1.0 : 1.0) :
+               ((RANDOM_LONG2(1, 100) <= 75) ? 1.0 : -1.0);
+            pBot.f_move_direction = (RANDOM_LONG2(1, 100) <= 65) ? 1.0 : -1.0;
+         }
+         else
+         {
+            pBot.f_strafe_time = gpGlobals->time + RANDOM_FLOAT2(0.5, 1.2);
+            pBot.f_strafe_direction = (RANDOM_LONG2(1, 100) <= 50) ? 1.0 : -1.0;
+            pBot.f_move_direction = (RANDOM_LONG2(1, 100) <= 50) ? 1.0 : -1.0;
+         }
       }
 
       pBot.f_move_speed = 1.0;
@@ -2419,6 +2466,13 @@ static void BotDoStrafeNormal(bot_t &pBot)
    // suppress strafing on narrow paths to prevent falling off
    if (pBot.b_narrow_path)
    {
+      pBot.f_strafe_direction = 0.0;
+      return;
+   }
+
+   if (jk_botti_ag_humanize.value > 0.0f)
+   {
+      // AG humanize: walk where we are going, the movement layer handles walls
       pBot.f_strafe_direction = 0.0;
       return;
    }
@@ -2755,6 +2809,14 @@ static void BotDoRandomJumpingAndDuckingAndLongJumping(bot_t &pBot, float moved_
 
    BotDoRandomMovement_EvaluateConditions(pBot, moved_distance, jump, duck, lj, max_lj_distance);
 
+   // AG humanize: no random hops or ducks; jumping comes from the movement
+   // layer (bunny-hop chains, hopping over obstacles) and has a purpose
+   if (jk_botti_ag_humanize.value > 0.0f)
+   {
+      jump = FALSE;
+      duck = FALSE;
+   }
+
    if (BotDoRandomMovement_SelectAction(pBot, jump, duck, lj))
       return;
 
@@ -2762,7 +2824,7 @@ static void BotDoRandomJumpingAndDuckingAndLongJumping(bot_t &pBot, float moved_
 }
 
 
-static void BotRunPlayerMove(bot_t &pBot, const float *viewangles, float forwardmove, float sidemove, float upmove, unsigned short buttons, byte impulse, byte msec)
+static void BotRunPlayerMove(bot_t &pBot, const float *viewangles, float forwardmove, float sidemove, float upmove, unsigned short buttons, byte impulse, byte msec, qboolean ag_movement = FALSE)
 {
    /*
       Calling sequence after calling g_engfuncs.pfnRunPlayerMove:
@@ -2773,7 +2835,17 @@ static void BotRunPlayerMove(bot_t &pBot, const float *viewangles, float forward
          4. PlayerPostThink
          5. CmdEnd
    */
+   float yaw_before = pBot.pEdict->v.v_angle.y;
+
    BotAimPre(pBot);
+
+   if (ag_movement)
+   {
+      // world-space steering, obstacle avoidance and bunny-hopping
+      BotAGMovement(pBot, yaw_before, forwardmove, sidemove, buttons);
+      pBot.pEdict->v.button = buttons;
+   }
+
    g_engfuncs.pfnRunPlayerMove( pBot.pEdict, viewangles, forwardmove, sidemove, upmove, buttons, impulse, msec);
    BotAimPost(pBot);
 }
@@ -2950,7 +3022,8 @@ static void BotThinkHandleNavigation(bot_t &pBot, qboolean did_shoot, float move
 
    if(did_shoot)
    {
-      // do nothing
+      // AG: a flag carrier keeps running home while shooting
+      AG_CombatNavigate(pBot);
    }
    else if (pBot.f_pause_time > gpGlobals->time)  // is bot "paused"?
    {
@@ -2996,6 +3069,9 @@ static void BotThinkHandleNavigation(bot_t &pBot, qboolean did_shoot, float move
    else
    {
       BotJustWanderAround(pBot, moved_distance);
+
+      // AG: walk onto the flag / control point, waypoints rarely sit on it
+      AG_SteerToObjective(pBot);
    }
 }
 
@@ -3109,7 +3185,40 @@ static void BotThinkFinalizeMovement(bot_t &pBot)
    }
 
    BotRunPlayerMove(pBot, pEdict->v.v_angle, pBot.f_move_speed,
-                                f_strafe_speed, 0, pEdict->v.button, 0, (byte)pBot.msecval);
+                                f_strafe_speed, 0, pEdict->v.button, 0, (byte)pBot.msecval, TRUE);
+}
+
+
+// AG spectator: stay still and quiet. In round based modes the game puts us
+// back in; in free modes ask to rejoin after a while (unless a match blocks us).
+static void BotThinkSpectator(bot_t &pBot)
+{
+   edict_t *pEdict = pBot.pEdict;
+
+   if (pBot.ag_spectator_since == 0.0f)
+   {
+      pBot.ag_spectator_since = gpGlobals->time;
+      BotTrace(pBot, "ag: spectator (%s)", AG_ModeName(g_ag_mode));
+   }
+
+   if (!AG_IsRoundBased() && !g_ag_bots_blocked &&
+       pBot.ag_spectator_since + 5.0f < gpGlobals->time)
+   {
+      FakeClientCommand(pEdict, "spectate", NULL, NULL);
+      pBot.ag_spectator_since = gpGlobals->time + 10.0f;   // retry later if it didn't work
+   }
+
+   // forget everything from the last life, like after a death
+   if (pBot.need_to_initialize)
+   {
+      BotSpawnInit(pBot);
+      pBot.need_to_initialize = FALSE;
+   }
+
+   pEdict->v.button = 0;
+   pBot.f_move_speed = 0;
+
+   BotRunPlayerMove(pBot, pEdict->v.v_angle, 0, 0, 0, 0, 0, (byte)pBot.msecval);
 }
 
 
@@ -3152,6 +3261,15 @@ void BotThink( bot_t &pBot )
       BotRunPlayerMove(pBot, pEdict->v.v_angle, 0, 0, 0, 0, 0, (byte)pBot.msecval);
       return;
    }
+
+   // AG: spectating (arena queue, waiting for the next LMS/LTS round, ...)
+   if (AG_IsSpectator(pEdict))
+   {
+      BotThinkSpectator(pBot);
+      return;
+   }
+   else
+      pBot.ag_spectator_since = 0.0f;
 
    // if the bot is dead, randomly press fire to respawn...
    if ((pEdict->v.health < 1) || (pEdict->v.deadflag != DEAD_NO))

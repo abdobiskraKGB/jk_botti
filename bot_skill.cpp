@@ -89,6 +89,12 @@ typedef struct
    float track_sound_time_min; // how long bot tracks one sound
    float track_sound_time_max;
 
+36:
+   int bhop_frequency; float bhop_efficiency; float bhop_max_speed; int bhop_late_jump; qboolean bhop_in_combat;
+
+41:
+   float aim_track_error; float aim_flick_error; float aim_settle_time;
+
 } bot_skill_settings_t;
 #endif
 
@@ -113,7 +119,11 @@ bot_skill_settings_t default_skill_settings[5] = {
      //TRUE, 100, 100, 1000.0, 400.0, 20.0, 1000.0,
      //TRUE, 99,
 //33:
-     1.5, 20.0, 40.0 },
+     1.5, 20.0, 40.0,
+//36:
+     95, 0.92, 3.00, 3, TRUE,
+//41:
+     0.5, 4.0, 0.20 },
 
    // lvl2
    {
@@ -135,7 +145,11 @@ bot_skill_settings_t default_skill_settings[5] = {
      //TRUE, 50, 50, 1000.0, 400.0, 10.0, 1000.0,
      //TRUE, 66,
 //33:
-     1.25, 15.0, 30.0 },
+     1.25, 15.0, 30.0,
+//36:
+     75, 0.80, 2.20, 8, TRUE,
+//41:
+     1.0, 6.5, 0.30 },
 
    // lvl3
    {
@@ -157,7 +171,11 @@ bot_skill_settings_t default_skill_settings[5] = {
      //TRUE, 20, 20, 1000.0, 400.0, 10.0, 1000.0,
      //TRUE, 33,
 //33:
-     1.0, 10.0, 20.0 },
+     1.0, 10.0, 20.0,
+//36:
+     50, 0.65, 1.70, 15, FALSE,
+//41:
+     1.7, 9.0, 0.45 },
 
    // lvl4
    {
@@ -179,7 +197,11 @@ bot_skill_settings_t default_skill_settings[5] = {
      //TRUE, 0, 0, 0.0, 0.0, 0.0, 0.0,
      //FALSE, 0,
 //33:
-     0.75, 7.5, 15.0 },
+     0.75, 7.5, 15.0,
+//36:
+     25, 0.50, 1.40, 25, FALSE,
+//41:
+     2.6, 12.0, 0.65 },
 
    // worst skill (lvl5)
    {
@@ -201,7 +223,11 @@ bot_skill_settings_t default_skill_settings[5] = {
      //FALSE, 0, 0, 0.0, 0.0, 0.0, 0.0,
      //FALSE, 0,
 //33:
-     0.5, 5.0, 10.0 },
+     0.5, 5.0, 10.0,
+//36:
+     0, 0.35, 1.15, 35, FALSE,
+//41:
+     3.8, 16.0, 0.90 },
 };
 
 bot_skill_settings_t skill_settings[5];

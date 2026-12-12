@@ -27,6 +27,7 @@
 
 #include "bot_query_hook.h"
 #include "bot_trace.h"
+#include "bot_ag.h"
 
 extern enginefuncs_t g_engfuncs;
 extern globalvars_t  *gpGlobals;
@@ -181,6 +182,9 @@ static FORCE_STACK_ALIGN void GameDLLInit( void )
    submod_id = CheckSubMod();
    submod_weaponflag = SubmodToSubmodWeaponFlag(submod_id);
 
+   // Adrenaline Gamer uses the HLDM weapon set, only game modes differ
+   AG_GameInit();
+
    memset(players, 0, sizeof(players));
 
    // initialize the bots array of structures...
@@ -216,6 +220,9 @@ static void SpawnInitWorld(void)
    for(int i = 0; i < 32; i++)
       free_posdata_list(i);
    memset(players, 0, sizeof(players));
+
+   // AG per-map state (flag homes, control points, game type)
+   AG_MapInit();
 
    // do level initialization stuff here...
    WaypointInit();
@@ -351,7 +358,10 @@ static FORCE_STACK_ALIGN int Spawn_Post( edict_t *pent )
       SpawnPostHandleDoor(pent);
    }
    else
+   {
+      AG_OnEntitySpawn(pent);
       CollectMapSpawnItems(pent);
+   }
 
    m_height = 0;
    m_lip = 0;
@@ -777,8 +787,8 @@ static void StartFrameManageBotCount(void)
       }
    }
 
-   // need more clients
-   if(client_count < gpGlobals->maxClients && (client_count < max_bots || bot_count < min_bots))
+   // need more clients (AG: not while a match keeps bots out)
+   if(AG_AllowBotAdd() && client_count < gpGlobals->maxClients && (client_count < max_bots || bot_count < min_bots))
    {
       const cfg_bot_record_t * record = GetUnusedCfgBotRecord();
 
@@ -845,6 +855,9 @@ static FORCE_STACK_ALIGN void StartFrame( void )
 
    // update trace logging cache once per frame
    BotTraceUpdateCache();
+
+   // AG game type, match state, difficulty, CTF/DOM objectives
+   AG_StartFrame();
 
    // sound system
    if (pSoundEnt->m_nextthink <= gpGlobals->time)
@@ -1037,6 +1050,8 @@ C_DLLEXPORT FORCE_STACK_ALIGN int Meta_Attach (PLUG_LOADTIME now, META_FUNCTIONS
    CVAR_SET_STRING("jk_botti_version", Plugin_info.version);
 
    BotTraceRegisterCvar();
+
+   AG_RegisterCvars();
 
    return (TRUE); // returning TRUE enables metamod to attach this plugin
 }
