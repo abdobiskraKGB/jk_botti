@@ -1,0 +1,79 @@
+name: AG Build
+
+# Builds the Adrenaline Gamer edition of jk_botti and packages ready-to-install
+# archives (addons/jk_botti/...). Windows and Linux are independent jobs, so a
+# Linux failure never blocks the Windows build.
+#
+# Runs on every push and pull request, and by hand from the Actions tab
+# ("Run workflow"). Unit tests run in ci.yml.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Windows (win32 .dll)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install MinGW cross compiler
+        run: sudo apt-get -y update && sudo apt-get -y install gcc-mingw-w64-i686 g++-mingw-w64-i686 zip
+
+      - name: Build (shim + x87 + SSE3 + AVX2FMA)
+        run: make -j4 OSTYPE=win32 variants
+
+      - name: Check DLL exports and imports
+        run: |
+          pip install pefile
+          python3 .github/scripts/verify_dll.py
+
+      - name: Package
+        run: |
+          rm -rf dist && mkdir -p dist
+          cp -r addons dist/
+          rm -rf dist/addons/jk_botti/dlls && mkdir -p dist/addons/jk_botti/dlls
+          cp jk_botti_mm.dll jk_botti_mm_x87.dll jk_botti_mm_sse3.dll jk_botti_mm_avx2fma.dll dist/addons/jk_botti/dlls/
+          cd dist && zip -r ../jk_botti-ag-win32.zip addons
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: jk_botti-ag-win32
+          path: jk_botti-ag-win32.zip
+
+  linux:
+    name: Linux (i386 .so)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CXX: i686-linux-gnu-g++
+      CC: i686-linux-gnu-gcc
+      AR: "i686-linux-gnu-ar rc"
+      RANLIB: i686-linux-gnu-ranlib
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install i686 cross compiler
+        run: sudo apt-get -y update && sudo apt-get -y install build-essential g++-i686-linux-gnu
+
+      - name: Build (shim + x87 + SSE3 + AVX2FMA)
+        run: make -j4 variants
+
+      - name: Package
+        run: |
+          rm -rf dist && mkdir -p dist
+          cp -r addons dist/
+          rm -rf dist/addons/jk_botti/dlls && mkdir -p dist/addons/jk_botti/dlls
+          cp jk_botti_mm_i386.so jk_botti_mm_x87_i386.so jk_botti_mm_sse3_i386.so jk_botti_mm_avx2fma_i386.so dist/addons/jk_botti/dlls/
+          cd dist && tar czf ../jk_botti-ag-linux.tar.gz addons
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: jk_botti-ag-linux
+          path: jk_botti-ag-linux.tar.gz
+
