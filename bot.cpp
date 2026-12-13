@@ -266,6 +266,12 @@ static void BotSpawnInit_AG( bot_t &pBot )
    pBot.aim_prev_target_vel = Vector(0, 0, 0);
 
    pBot.ag_objective_time = 0.0f;
+   pBot.ag_objective_ent = NULL;
+   pBot.ag_objective_urgent = FALSE;
+   pBot.v_hunt_origin = Vector(0, 0, 0);
+   pBot.f_hunt_time = 0.0f;
+   pBot.f_ready_weapon_time = 0.0f;
+   pBot.ag_was_carrier = FALSE;
 }
 
 
@@ -2909,13 +2915,26 @@ static void BotThinkHandleEnemy_FindAndAim(bot_t &pBot)
 {
    edict_t *pEdict = pBot.pEdict;
 
+   // AG humanize: a player fights with what he has (spawn glock included)
+   // when the enemy is close, instead of ignoring him until he finds a gun
+   qboolean ag_engage = (jk_botti_ag_humanize.value > 0.0f && !pBot.b_low_health);
+
    if(BotWeaponCanAttack(pBot, FALSE) &&
       ((pBot.b_has_enough_ammo_for_good_weapon && !pBot.b_low_health
         && !pBot.b_only_has_weak_weapons)
+       || ag_engage
        || pBot.f_last_time_attacked > gpGlobals->time - BotCombatDisengageTime(pBot)))
    {
       // get enemy
       BotFindEnemy( pBot );
+
+      // weak weapons only: don't chase far enemies, go get a gun first
+      if(ag_engage && pBot.pBotEnemy != NULL && pBot.b_only_has_weak_weapons &&
+         pBot.f_last_time_attacked < gpGlobals->time - BotCombatDisengageTime(pBot) &&
+         (UTIL_GetOrigin(pBot.pBotEnemy) - pEdict->v.origin).Length() > 900.0f)
+      {
+         BotRemoveEnemy(pBot, FALSE, "weak-far");
+      }
 
       if(pBot.pBotEnemy == NULL)
       {
@@ -3071,7 +3090,14 @@ static void BotThinkHandleNavigation(bot_t &pBot, qboolean did_shoot, float move
       BotJustWanderAround(pBot, moved_distance);
 
       // AG: walk onto the flag / control point, waypoints rarely sit on it
-      AG_SteerToObjective(pBot);
+      if (!AG_SteerToObjective(pBot))
+      {
+         // AG: look where the enemy disappeared while walking there
+         AG_HuntLook(pBot);
+      }
+
+      // AG: hold the best gun before the next fight, not after it starts
+      AG_ReadyWeapon(pBot);
    }
 }
 

@@ -74,6 +74,13 @@ qboolean AG_SteerToObjective(bot_t &pBot);
 // While shooting: keep moving towards an urgent objective (aim unchanged).
 qboolean AG_CombatNavigate(bot_t &pBot);
 
+// "Pro player" helpers
+void AG_StartHunt(bot_t &pBot, const Vector &v_last_seen, const Vector &v_enemy_velocity);
+qboolean AG_HuntUpdateGoal(bot_t &pBot);   // navigation: go where the enemy was last seen
+void AG_HuntLook(bot_t &pBot);             // pre-aim at that spot while walking there
+void AG_ReadyWeapon(bot_t &pBot);          // switch to the best gun when no enemy is around
+qboolean AG_IsHunting(const bot_t &pBot);
+
 // Bot management hooks
 qboolean AG_AllowBotAdd(void);
 

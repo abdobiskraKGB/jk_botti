@@ -1035,8 +1035,10 @@ static qboolean BotHeadTowardWaypointFindNextRoute(bot_t &pBot, qboolean waypoin
 {
    int i;
 
-   // AG game mode objective (CTF flag, DOM control point) first
-   AG_UpdateObjectiveGoal(pBot);
+   // AG game mode objective (CTF flag, DOM control point) first,
+   // otherwise chase the enemy we just lost sight of
+   if (!AG_UpdateObjectiveGoal(pBot))
+      AG_HuntUpdateGoal(pBot);
 
    // if the bot doesn't have a goal waypoint then pick one...
    if ((pBot.waypoint_goal == -1 || pBot.pBotEnemy != NULL) &&

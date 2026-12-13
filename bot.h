@@ -340,6 +340,13 @@ typedef struct
    float agm_override_dx;
    float agm_override_dy;
 
+   // --- AG "pro player" behaviour (bot_ag.cpp) ---
+   Vector v_hunt_origin;          // where the enemy was last seen (going there)
+   float f_hunt_time;             // hunt until this time (0 = not hunting)
+   float f_ready_weapon_time;     // next check for holding the best weapon
+   float f_ag_chat_time;          // next time this bot may say a team message
+   qboolean ag_was_carrier;       // carried the enemy flag last check
+
    bot_current_weapon_t current_weapon;  // one current weapon for each bot
    int m_rgAmmo[MAX_AMMO_SLOTS];  // total ammo amounts (1 array for each bot)
 } bot_t;

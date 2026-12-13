@@ -238,6 +238,40 @@ static void AGMove_Probe(bot_t &pBot, float &dx, float &dy, float speed, unsigne
       if (pBot.agm_avoid_hold_time <= gpGlobals->time)
          pBot.agm_avoid_target = 0.0f;
    }
+   else if (pBot.pBotEnemy != NULL && !tr.fStartSolid && pBot.f_jump_time + 0.5f < gpGlobals->time)
+   {
+      // fighting: bounce off the wall (reverse the dodge) instead of sliding
+      // along it, so the bot stays on the enemy rather than on the wall
+      Vector2D n(tr.vecPlaneNormal.x, tr.vecPlaneNormal.y);
+      float nl = n.Length();
+
+      if (nl > 0.01f)
+      {
+         n = n / nl;
+         float d = dx * n.x + dy * n.y;
+
+         if (d < 0.0f)
+         {
+            dx -= 2.0f * d * n.x;
+            dy -= 2.0f * d * n.y;
+
+            float l = sqrtf(dx * dx + dy * dy);
+            if (l > 0.01f) { dx /= l; dy /= l; }
+         }
+      }
+
+      // reverse the dodge once, not every probe while we're still close
+      if (pBot.agm_avoid_hold_time <= gpGlobals->time)
+      {
+         pBot.f_strafe_direction = -pBot.f_strafe_direction;
+         pBot.f_strafe_time = gpGlobals->time + RANDOM_FLOAT2(0.3f, 0.6f);
+         pBot.agm_avoid_hold_time = gpGlobals->time + 0.4f;
+
+         BotTrace(pBot, "move: combat wall bounce");
+      }
+
+      pBot.agm_avoid_target = 0.0f;
+   }
    else
    {
       float hit_dist = tr.fStartSolid ? 0.0f : tr.flFraction * look;
@@ -455,8 +489,23 @@ static qboolean AGMove_HopAllowedHere(bot_t &pBot, unsigned short buttons)
    if (pBot.agm_hop_block_time > gpGlobals->time)
       return FALSE;
 
-   if (pBot.pBotEnemy != NULL && !skill_settings[pBot.bot_skill].bhop_in_combat &&
-       jk_botti_ag_bhop.value < 2.0f)
+   // bunny-hop is for travelling: not while fighting, right after a fight,
+   // while being shot at, or while hunting a nearby enemy
+   if (!skill_settings[pBot.bot_skill].bhop_in_combat)
+   {
+      if (pBot.pBotEnemy != NULL)
+         return FALSE;
+      if (pBot.f_bot_see_enemy_time > 0 && pBot.f_bot_see_enemy_time + 1.5f > gpGlobals->time)
+         return FALSE;
+      if (pBot.f_last_time_attacked + 2.0f > gpGlobals->time)
+         return FALSE;
+      if (AG_IsHunting(pBot))
+         return FALSE;
+   }
+
+   // short trip: not worth it
+   if (pBot.waypoint_goal != -1 && pBot.waypoint_goal < num_waypoints &&
+       (waypoints[pBot.waypoint_goal].origin - pBot.pEdict->v.origin).Length() < 400.0f)
       return FALSE;
 
    if (pBot.curr_waypoint_index != -1)

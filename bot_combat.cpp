@@ -886,6 +886,9 @@ static qboolean BotFindEnemyMaintainCurrent_TrackVisibility(bot_t &pBot)
    // enemy has gone out of bot's line of sight
    if( pBot.f_bot_see_enemy_time > 0 && pBot.f_bot_see_enemy_time + 0.5 >= gpGlobals->time)
    {
+      // AG: a player goes after him to where he was last seen
+      AG_StartHunt(pBot, pBot.v_bot_see_enemy_origin, pBot.pBotEnemy->v.velocity);
+
       // start sound tracking
       char vis_reason[80];
       BotTraceFormat(vis_reason, sizeof(vis_reason),
@@ -1264,6 +1267,9 @@ void BotFindEnemy( bot_t &pBot )
       pBot.v_bot_see_enemy_origin = UTIL_GetOrigin(pNewEnemy);
 
       BotResetReactionTime(pBot, is_sound_enemy);
+
+      // found someone: stop hunting the old spot
+      pBot.f_hunt_time = 0.0f;
 
 #if DEBUG_ENEMY_SELECT
       if(pBot.waypoint_goal != -1)

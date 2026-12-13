@@ -808,6 +808,99 @@ static int test_bhop_worst_skill_never(void)
    return 0;
 }
 
+static int test_bhop_not_in_combat(void)
+{
+   TEST("bhop: no chain with an enemy, after being shot, or while hunting");
+
+   setup();
+   mock_trace_hull_fn = t_trace_wall;
+   mock_trace_line_fn = t_trace_wall;
+   t_wall_x = 1e9f;
+   jk_botti_ag_bhop.value = 2;
+
+   bot_t &b = move_bot();
+   b.pEdict->v.velocity = Vector(300, 0, 0);
+   unsigned short buttons = 0;
+   float fm, sm;
+
+   // enemy in sight
+   b.pBotEnemy = make_player(NULL, 500, 0, 0);
+   fm = 300.0f; sm = 0.0f;
+   BotAGMovement(b, 0.0f, fm, sm, buttons);
+   ASSERT_INT(b.agm_hopping, FALSE);
+
+   // just got shot
+   b.pBotEnemy = NULL;
+   b.f_last_time_attacked = gpGlobals->time - 0.5f;
+   gpGlobals->time += 0.6f;
+   fm = 300.0f; sm = 0.0f;
+   BotAGMovement(b, 0.0f, fm, sm, buttons);
+   ASSERT_INT(b.agm_hopping, FALSE);
+
+   // hunting a lost enemy
+   b.f_last_time_attacked = 0.0f;
+   b.f_hunt_time = gpGlobals->time + 3.0f;
+   gpGlobals->time += 0.6f;
+   fm = 300.0f; sm = 0.0f;
+   BotAGMovement(b, 0.0f, fm, sm, buttons);
+   ASSERT_INT(b.agm_hopping, FALSE);
+
+   // free travel again: hops
+   b.f_hunt_time = 0.0f;
+   gpGlobals->time += 0.6f;
+   fm = 300.0f; sm = 0.0f;
+   BotAGMovement(b, 0.0f, fm, sm, buttons);
+   ASSERT_INT(b.agm_hopping, TRUE);
+   PASS();
+   return 0;
+}
+
+static int test_combat_wall_bounce(void)
+{
+   TEST("combat: dodging into a wall reverses the dodge");
+
+   setup();
+   mock_trace_hull_fn = t_trace_wall;
+   mock_trace_line_fn = t_trace_wall;
+   jk_botti_ag_bhop.value = 0;
+
+   bot_t &b = move_bot();
+   b.pBotEnemy = make_player(NULL, 0, 600, 0);   // enemy to the left (+y)
+   b.pEdict->v.v_angle = Vector(0, 90, 0);        // looking at him
+   b.f_strafe_direction = 1.0f;                   // dodging right = +x
+   t_wall_x = 50.0f;                              // wall on the right
+
+   // intent: pure strafe right relative to yaw 90 -> world +x
+   float fm = 0.0f, sm = 300.0f;
+   unsigned short buttons = 0;
+   BotAGMovement(b, 90.0f, fm, sm, buttons);
+
+   ASSERT_TRUE(b.f_strafe_direction < 0.0f);      // dodge reversed
+   ASSERT_TRUE(sm < -200.0f);                     // and moving away from the wall now
+   ASSERT_TRUE(fabsf(b.agm_avoid_offset) < 1.0f); // no sliding along it
+   PASS();
+   return 0;
+}
+
+static int test_hunt_last_seen(void)
+{
+   TEST("hunt: lost enemy -> remember spot ahead of him, by skill");
+
+   setup();
+   bot_t &b = make_bot(0, make_player(NULL, 0, 0, 0), 0);
+   AG_StartHunt(b, Vector(1000, 0, 0), Vector(200, 0, 0));
+   ASSERT_TRUE(AG_IsHunting(b));
+   ASSERT_TRUE(fabsf(b.v_hunt_origin.x - 1060.0f) < 1.0f);
+   ASSERT_TRUE(b.f_hunt_time - gpGlobals->time > 3.9f);
+
+   jk_botti_ag_humanize.value = 0;
+   bot_t &c = make_bot(1, make_player(NULL, 0, 0, 0), 4);
+   AG_StartHunt(c, Vector(1000, 0, 0), Vector(0, 0, 0));
+   ASSERT_INT(AG_IsHunting(c), FALSE);           // humanize off: classic behaviour
+   PASS();
+   return 0;
+}
+
 static int test_override_direction(void)
 {
    TEST("move: objective override sets world direction for one frame");
@@ -866,6 +959,9 @@ int main(void)
    failures += test_bhop_not_into_wall();
    failures += test_bhop_disabled();
    failures += test_bhop_worst_skill_never();
+   failures += test_bhop_not_in_combat();
+   failures += test_combat_wall_bounce();
+   failures += test_hunt_last_seen();
    failures += test_override_direction();
 
    printf("\n%d/%d tests passed\n", tests_passed, tests_run);

@@ -418,6 +418,11 @@ __attribute__((weak)) qboolean AG_UpdateObjectiveGoal(bot_t &pBot) { (void)pBot;
 __attribute__((weak)) qboolean AG_SteerToObjective(bot_t &pBot) { (void)pBot; return FALSE; }
 __attribute__((weak)) qboolean AG_CombatNavigate(bot_t &pBot) { (void)pBot; return FALSE; }
 __attribute__((weak)) qboolean AG_AllowBotAdd(void) { return TRUE; }
+__attribute__((weak)) void AG_StartHunt(bot_t &pBot, const Vector &a, const Vector &b) { (void)pBot; (void)a; (void)b; }
+__attribute__((weak)) qboolean AG_HuntUpdateGoal(bot_t &pBot) { (void)pBot; return FALSE; }
+__attribute__((weak)) void AG_HuntLook(bot_t &pBot) { (void)pBot; }
+__attribute__((weak)) void AG_ReadyWeapon(bot_t &pBot) { (void)pBot; }
+__attribute__((weak)) qboolean AG_IsHunting(const bot_t &pBot) { (void)pBot; return FALSE; }
 __attribute__((weak)) void BotAGMoveReset(bot_t &pBot) { (void)pBot; }
 __attribute__((weak)) void BotAGMovement(bot_t &pBot, float y, float &f, float &s, unsigned short &b) { (void)pBot; (void)y; (void)f; (void)s; (void)b; }
 

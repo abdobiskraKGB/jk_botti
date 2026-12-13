@@ -33,6 +33,7 @@
 #include "waypoint.h"
 #include "bot_skill.h"
 #include "bot_trace.h"
+#include "bot_weapons.h"
 #include "bot_ag.h"
 
 extern bot_t bots[32];
@@ -447,6 +448,8 @@ static void AG_ScanObjectives(void)
    }
 }
 
+static void AG_TeamChatEvents(void);
+
 void AG_StartFrame(void)
 {
    if (s_next_state_time <= gpGlobals->time)
@@ -473,6 +476,7 @@ void AG_StartFrame(void)
    {
       s_next_objective_scan = gpGlobals->time + 0.2f;
       AG_ScanObjectives();
+      AG_TeamChatEvents();
    }
 }
 
@@ -848,4 +852,248 @@ qboolean AG_CombatNavigate(bot_t &pBot)
    pBot.agm_override_dy = d.y / l;
 
    return TRUE;
+}
+
+
+//
+// ---------------------------------------------------------------------------
+// "Pro player" behaviour
+// ---------------------------------------------------------------------------
+//
+
+qboolean AG_IsHunting(const bot_t &pBot)
+{
+   return pBot.f_hunt_time > gpGlobals->time;
+}
+
+// Enemy just went out of sight: go after him, the better the bot the longer.
+void AG_StartHunt(bot_t &pBot, const Vector &v_last_seen, const Vector &v_enemy_velocity)
+{
+   if (jk_botti_ag_humanize.value <= 0.0f)
+      return;
+
+   if (v_last_seen.x < -90000.0f)
+      return;   // no valid position
+
+   // where he was heading: a little ahead of the last seen spot
+   Vector v_vel = v_enemy_velocity;
+   v_vel.z = 0;
+
+   pBot.v_hunt_origin = v_last_seen + v_vel * 0.3f;
+   pBot.f_hunt_time = gpGlobals->time + (4.0f - 0.5f * pBot.bot_skill);
+
+   // pick a new route at the next waypoint
+   if (pBot.wpt_goal_type != WPT_GOAL_OBJECTIVE || !pBot.ag_objective_urgent)
+      pBot.f_waypoint_goal_time = 0.0f;
+
+   BotTrace(pBot, "hunt: start %.0f,%.0f,%.0f for %.1fs", pBot.v_hunt_origin.x, pBot.v_hunt_origin.y,
+            pBot.v_hunt_origin.z, pBot.f_hunt_time - gpGlobals->time);
+}
+
+qboolean AG_HuntUpdateGoal(bot_t &pBot)
+{
+   if (!AG_IsHunting(pBot) || pBot.pBotEnemy != NULL)
+      return FALSE;
+
+   // health first when it's critical
+   if (pBot.b_low_health)
+      return FALSE;
+
+   // reached the spot: done
+   if ((pBot.v_hunt_origin - pBot.pEdict->v.origin).Length() < 96.0f)
+   {
+      pBot.f_hunt_time = 0.0f;
+      return FALSE;
+   }
+
+   int index = WaypointFindNearest(pBot.v_hunt_origin, pBot.pEdict, 500.0f, TRUE);
+
+   if (index == -1)
+      index = WaypointFindNearest(pBot.v_hunt_origin, pBot.pEdict, 700.0f, FALSE);
+
+   if (index == -1)
+      return FALSE;
+
+   pBot.waypoint_goal = index;
+   pBot.wpt_goal_type = WPT_GOAL_ENEMY;
+   pBot.f_waypoint_goal_time = gpGlobals->time + 0.5f;
+
+   return TRUE;
+}
+
+// Crosshair placement: while walking to where the enemy vanished, look there.
+// Movement keeps going to the waypoint (world-space override).
+void AG_HuntLook(bot_t &pBot)
+{
+   edict_t *pEdict = pBot.pEdict;
+
+   if (!AG_IsHunting(pBot) || pBot.pBotEnemy != NULL || jk_botti_ag_move.value <= 0.0f)
+      return;
+
+   if (pBot.b_on_ladder || pBot.b_in_water || pBot.curr_waypoint_index == -1)
+      return;
+
+   if (!FNullEnt(pBot.pBotPickupItem))
+      return;   // going for an item: look at it
+
+   if (waypoints[pBot.curr_waypoint_index].flags & (W_FL_LADDER | W_FL_LIFT_START | W_FL_LIFT_END | W_FL_DOOR | W_FL_CROUCH))
+      return;
+
+   Vector v_look = pBot.v_hunt_origin + Vector(0, 0, 20) - (pEdict->v.origin + pEdict->v.view_ofs);
+   Vector v_walk = pBot.waypoint_origin - pEdict->v.origin;
+
+   float look_dist = v_look.Length();
+   if (look_dist < 64.0f || look_dist > 1500.0f)
+      return;
+
+   Vector2D walk2 = v_walk.Make2D();
+   float walk_len = walk2.Length();
+   if (walk_len < 1.0f)
+      return;
+   walk2 = walk2 / walk_len;
+
+   Vector2D look2 = v_look.Make2D();
+   float look_len = look2.Length();
+   if (look_len < 1.0f)
+      return;
+   look2 = look2 / look_len;
+
+   // don't walk backwards to look behind
+   if (DotProduct(walk2, look2) < -0.2f)
+      return;
+
+   Vector v_angles = UTIL_VecToAngles(v_look);
+
+   pEdict->v.ideal_yaw = v_angles.y;
+   pEdict->v.idealpitch = -v_angles.x;
+   BotFixIdealYaw(pEdict);
+   BotFixIdealPitch(pEdict);
+
+   pBot.agm_override = TRUE;
+   pBot.agm_override_dx = walk2.x;
+   pBot.agm_override_dy = walk2.y;
+}
+
+// Hold the best general purpose gun between fights (AG players never walk
+// around with the crowbar out). Order: mp5, shotgun, 357, gauss, crossbow, egon, glock.
+void AG_ReadyWeapon(bot_t &pBot)
+{
+   static const int prefer[] = {
+      VALVE_WEAPON_MP5, VALVE_WEAPON_SHOTGUN, VALVE_WEAPON_PYTHON, VALVE_WEAPON_GAUSS,
+      VALVE_WEAPON_CROSSBOW, VALVE_WEAPON_EGON, VALVE_WEAPON_GLOCK, 0
+   };
+
+   edict_t *pEdict = pBot.pEdict;
+
+   if (jk_botti_ag_humanize.value <= 0.0f || pBot.pBotEnemy != NULL)
+      return;
+
+   if (pBot.f_ready_weapon_time > gpGlobals->time)
+      return;
+
+   pBot.f_ready_weapon_time = gpGlobals->time + 0.5f;
+
+   // just fought: give the weapon logic a moment, and never cancel charging
+   if (pBot.f_bot_see_enemy_time > 0 && pBot.f_bot_see_enemy_time + 1.0f > gpGlobals->time)
+      return;
+   if (pBot.f_primary_charging > 0 || pBot.f_secondary_charging > 0)
+      return;
+   if (pBot.f_satchel_detonate_time > 0 || pBot.b_use_health_station || pBot.b_use_HEV_station)
+      return;
+   if (pEdict->v.button & (IN_ATTACK | IN_ATTACK2))
+      return;
+
+   for (int p = 0; prefer[p]; p++)
+   {
+      for (int i = 0; weapon_select[i].iId; i++)
+      {
+         const bot_weapon_select_t &sel = weapon_select[i];
+
+         if (sel.iId != prefer[p])
+            continue;
+         if (!IsValidToFireAtTheMoment(pBot, sel) || !IsValidWeaponChoose(pBot, sel))
+            continue;
+         if (!IsValidPrimaryAttack(pBot, sel, 0.0, 0.0, TRUE) &&
+             !IsValidSecondaryAttack(pBot, sel, 0.0, 0.0, TRUE))
+            continue;
+
+         if (pBot.current_weapon.iId != sel.iId)
+         {
+            UTIL_SelectItem(pEdict, sel.weapon_name);
+            pBot.current_weapon_index = -1;
+            BotTrace(pBot, "wsel: ready %s", sel.weapon_name);
+         }
+
+         return;
+      }
+   }
+}
+
+//
+// Team messages: few, only about things that matter (CTF flag events).
+//
+
+static float s_team_chat_time[3];
+
+static void AG_TeamSay(bot_t &pBot, const char *msg)
+{
+   int team = AG_GetTeamNum(pBot.pEdict);
+
+   if (team < 1 || team > 2)
+      return;
+
+   // one message per team every 12 seconds, one per bot every 30
+   if (s_team_chat_time[team] > gpGlobals->time || pBot.f_ag_chat_time > gpGlobals->time)
+      return;
+
+   s_team_chat_time[team] = gpGlobals->time + 12.0f;
+   pBot.f_ag_chat_time = gpGlobals->time + 30.0f;
+
+   char text[128];
+   safe_strcopy(text, sizeof(text), msg);
+   UTIL_HostSay(pBot.pEdict, 1, text);   // same path as jk_botti's own chat
+}
+
+static void AG_TeamChatEvents(void)
+{
+   static edict_t *s_last_carrier[3];   // carrier of flag [team]
+   static const char *got_flag[] = { "got their flag, cover me", "flag taken, coming home", "i have it, escort me" };
+   static const char *lost_flag[] = { "our flag is taken!", "they have our flag, intercept", "flag gone, get him" };
+
+   if (g_ag_mode != AG_MODE_CTF)
+   {
+      s_last_carrier[1] = s_last_carrier[2] = NULL;
+      return;
+   }
+
+   for (int flag_team = 1; flag_team <= 2; flag_team++)
+   {
+      edict_t *carrier = s_flag[flag_team].carrier;
+
+      if (carrier && carrier != s_last_carrier[flag_team])
+      {
+         // a bot of the other team just took this flag
+         for (int i = 0; i < 32; i++)
+         {
+            if (bots[i].is_used && bots[i].pEdict == carrier)
+            {
+               AG_TeamSay(bots[i], got_flag[RANDOM_LONG2(0, 2)]);
+               break;
+            }
+         }
+
+         // and one bot of the flag's team calls it out
+         for (int i = 0; i < 32; i++)
+         {
+            if (bots[i].is_used && !FNullEnt(bots[i].pEdict) &&
+                AG_GetTeamNum(bots[i].pEdict) == flag_team && IsAlive(bots[i].pEdict))
+            {
+               AG_TeamSay(bots[i], lost_flag[RANDOM_LONG2(0, 2)]);
+               break;
+            }
+         }
+      }
+
+      s_last_carrier[flag_team] = carrier;
+   }
 }
