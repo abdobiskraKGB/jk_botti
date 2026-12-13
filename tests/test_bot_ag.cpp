@@ -34,8 +34,17 @@ static float t_airaccel = 10.0f;
 
 static cvar_t t_dummy_cvar = { "dummy", "1", 0, 1, NULL };
 
+static const char *t_teamlist = "";
+static char t_gamedir[64] = "";
+
+static void t_get_game_dir(char *out)
+{
+   strcpy(out, t_gamedir);
+}
+
 static const char *t_cvar_string(const char *name)
 {
+   if (!strcmp(name, "mp_teamlist")) return t_teamlist;
    if (!strcmp(name, "sv_ag_gametype")) return t_gametype;
    if (!strcmp(name, "sv_ag_gamemode")) return t_gamemode;
    if (!strcmp(name, "sv_ag_version")) return "6.6";
@@ -123,6 +132,10 @@ static void setup(void)
    g_engfuncs.pfnGetPhysicsKeyValue = t_physkey;
    g_engfuncs.pfnGetInfoKeyBuffer = t_infobuffer;
    g_engfuncs.pfnInfoKeyValue = t_infokey;
+   g_engfuncs.pfnGetGameDir = t_get_game_dir;
+   t_teamlist = "";
+   t_gamedir[0] = 0;
+   UTIL_ClearTeamModelMapping();
 
    t_gametype = "";
    t_gamemode = "ffa";
@@ -901,6 +914,96 @@ static int test_hunt_last_seen(void)
    return 0;
 }
 
+static int test_team_from_teamlist(void)
+{
+   TEST("team number from mp_teamlist when not blue/red");
+
+   setup();
+   t_teamlist = "HUMANS;ZOMBIES";
+   ASSERT_INT(AG_GetTeamNum(make_player("humans", 0, 0, 0)), 1);
+   ASSERT_INT(AG_GetTeamNum(make_player("ZOMBIES", 0, 0, 0)), 2);
+   ASSERT_INT(AG_GetTeamNum(make_player("other", 0, 0, 0)), 0);
+   PASS();
+   return 0;
+}
+
+static int test_amxx_team_models(void)
+{
+   TEST("hl_models.ini pools: all zombie models are one team");
+
+   setup();
+   system("mkdir -p jkt_game/addons/amxmodx/configs");
+   FILE *fp = fopen("jkt_game/addons/amxmodx/configs/hl_models.ini", "w");
+   ASSERT_TRUE(fp != NULL);
+   fprintf(fp, "; comment\nprecache_only\n\n[HUMANS]\nsas\ngsg9\n\n[ZOMBIES]\nzm_cso_host\r\ninfected_woman\n");
+   fclose(fp);
+   strcpy(t_gamedir, "jkt_game");
+
+   ASSERT_INT(UTIL_LoadAmxxTeamModels(), 4);
+
+   char a[32], b[32], c[32];
+   UTIL_GetTeam(make_player("zm_cso_host", 0, 0, 0), a, sizeof(a));
+   UTIL_GetTeam(make_player("infected_woman", 0, 0, 0), b, sizeof(b));
+   UTIL_GetTeam(make_player("gsg9", 0, 0, 0), c, sizeof(c));
+   ASSERT_STR(a, "ZOMBIES");
+   ASSERT_STR(b, "ZOMBIES");
+   ASSERT_STR(c, "HUMANS");
+
+   UTIL_GetTeam(make_player("precache_only", 0, 0, 0), a, sizeof(a));
+   ASSERT_STR(a, "precache_only");   // not in a pool: model name as before
+   system("rm -rf jkt_game");
+   PASS();
+   return 0;
+}
+
+static int test_ctf_inferred_carrier(void)
+{
+   TEST("CTF: carrier found even without a carried_flag entity");
+
+   setup();
+   edict_t *bf, *rf;
+   ctf_world(bf, rf);          // both flags at home (scan done)
+
+   edict_t *pe = make_player("blue", 990, 10, 0);   // blue bot at red base
+   bot_t &b = make_bot(0, pe, 1);
+
+   rf->v.effects |= EF_NODRAW; // red flag taken, no carried entity exists
+   AG_ScanObjectives();
+
+   ASSERT_PTR_EQ(s_flag[2].carrier, pe);
+
+   Vector goal; edict_t *ent; qboolean urgent;
+   ASSERT_INT(AG_GetObjective(b, goal, ent, urgent), TRUE);
+   ASSERT_INT(urgent, TRUE);
+   ASSERT_PTR_EQ(ent, bf);      // run home to capture
+
+   // he dies: no carrier any more
+   pe->v.health = 0;
+   pe->v.deadflag = DEAD_DEAD;
+   AG_ScanObjectives();
+   ASSERT_TRUE(s_flag[2].carrier == NULL);
+   PASS();
+   return 0;
+}
+
+static int test_ctf_flag_entity_on_carrier(void)
+{
+   TEST("CTF: flag entity following the carrier (aiment) = carrier");
+
+   setup();
+   edict_t *bf, *rf;
+   ctf_world(bf, rf);
+
+   edict_t *pe = make_player("red", -500, 0, 0);
+   rf->v.effects = 0;
+   bf->v.aiment = pe;           // blue flag follows a red player
+   AG_ScanObjectives();
+
+   ASSERT_PTR_EQ(s_flag[1].carrier, pe);
+   PASS();
+   return 0;
+}
+
 static int test_override_direction(void)
 {
    TEST("move: objective override sets world direction for one frame");
@@ -962,6 +1065,10 @@ int main(void)
    failures += test_bhop_not_in_combat();
    failures += test_combat_wall_bounce();
    failures += test_hunt_last_seen();
+   failures += test_team_from_teamlist();
+   failures += test_amxx_team_models();
+   failures += test_ctf_inferred_carrier();
+   failures += test_ctf_flag_entity_on_carrier();
    failures += test_override_direction();
 
    printf("\n%d/%d tests passed\n", tests_passed, tests_run);

@@ -815,6 +815,14 @@ static qboolean BotFindEnemyMaintainCurrent_CheckValidity(bot_t &pBot)
       return FALSE;
    }
 
+   // became a teammate (zombie infection, team switch): stop attacking him
+   if (FIsClassname("player", pBot.pBotEnemy) && AreTeamMates(pBot.pBotEnemy, pEdict))
+   {
+      BotRemoveEnemy(pBot, FALSE, "teammate");
+      pBot.f_last_time_attacked = 0;
+      return FALSE;
+   }
+
    return TRUE;
 }
 

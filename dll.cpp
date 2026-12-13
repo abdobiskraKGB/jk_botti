@@ -716,6 +716,10 @@ static void StartFrameOpenConfigFile(void)
    // Clear custom team model mapping before re-reading config
    UTIL_ClearTeamModelMapping();
 
+   // team model pools of the AMXX HL Models API plugin (if installed);
+   // set_team lines in the config can still add or override
+   UTIL_LoadAmxxTeamModels();
+
    // check if jk_botti_mapname.cfg file exists...
    if(stricmp(STRING(gpGlobals->mapname), "logo") == 0)
       safe_strcopy(mapname, sizeof(mapname), "_jk_botti_logo.cfg");

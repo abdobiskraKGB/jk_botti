@@ -1015,6 +1015,73 @@ void UTIL_ClearTeamModelMapping(void)
    team_model_map_count = 0;
 }
 
+// Team model pools of the AMXX "HL Models API" plugin:
+// addons/amxmodx/configs/hl_models.ini, sections [TeamName] followed by
+// model names. Loaded so bots know that every model of a pool is one team
+// (zombies with different models are still teammates).
+int UTIL_LoadAmxxTeamModels(void)
+{
+   char game_dir[256];
+   char path[320];
+   char line[128];
+   char team[64];
+   int added = 0;
+
+   game_dir[0] = 0;
+   if (g_engfuncs.pfnGetGameDir)
+      GetGameDir(game_dir);
+   if (!game_dir[0])
+      return 0;
+
+   safevoid_snprintf(path, sizeof(path), "%s/addons/amxmodx/configs/hl_models.ini", game_dir);
+
+   FILE *fp = fopen(path, "r");
+   if (!fp)
+      return 0;
+
+   team[0] = 0;
+
+   while (fgets(line, sizeof(line), fp))
+   {
+      // trim
+      char *p = line;
+      while (*p == ' ' || *p == '\t')
+         p++;
+      char *end = p + strlen(p);
+      while (end > p && (end[-1] == '\n' || end[-1] == '\r' || end[-1] == ' ' || end[-1] == '\t'))
+         *--end = 0;
+
+      if (!*p || *p == ';' || *p == '#' || (p[0] == '/' && p[1] == '/'))
+         continue;
+
+      if (*p == '[')
+      {
+         size_t len = strlen(p);
+         team[0] = 0;
+         if (len >= 3 && p[len - 1] == ']')
+         {
+            p[len - 1] = 0;
+            safe_strcopy(team, sizeof(team), p + 1);
+         }
+         continue;
+      }
+
+      // models listed before any section are only precached by the plugin
+      if (!team[0])
+         continue;
+
+      UTIL_SetTeamModelMapping(team, p);
+      added++;
+   }
+
+   fclose(fp);
+
+   if (added)
+      UTIL_ConsolePrintf("Loaded %d team models from %s", added, path);
+
+   return added;
+}
+
 int UTIL_GetTeamModelMappingCount(void)
 {
    return team_model_map_count;
@@ -1193,9 +1260,47 @@ void UTIL_SelectWeapon(edict_t *pEdict, int weapon_index)
 }
 
 
+// Folder that holds addons/jk_botti. jk_botti used to always read from
+// "valve" (or "gearbox"); a mod like AG runs from its own folder ("ag"), so
+// use the real game folder when addons/jk_botti exists there.
+static const char *UTIL_JkBottiModDir(void)
+{
+   static char mod_dir[64];
+   static qboolean resolved = FALSE;
+   const char *fallback = (submod_id == SUBMOD_OP4) ? "gearbox" : "valve";
+
+   if (resolved)
+      return mod_dir[0] ? mod_dir : fallback;
+
+   resolved = TRUE;
+   mod_dir[0] = 0;
+
+   char game_dir[256];
+   game_dir[0] = 0;
+
+   if (g_engfuncs.pfnGetGameDir)
+      GetGameDir(game_dir);
+
+   if (game_dir[0] && stricmp(game_dir, fallback) != 0)
+   {
+      char test[320];
+      safevoid_snprintf(test, sizeof(test), "%s/addons/jk_botti/jk_botti.cfg", game_dir);
+
+      FILE *fp = fopen(test, "r");
+      if (fp)
+      {
+         fclose(fp);
+         safe_strcopy(mod_dir, sizeof(mod_dir), game_dir);
+         UTIL_ConsolePrintf("jk_botti files: %s/addons/jk_botti", mod_dir);
+      }
+   }
+
+   return mod_dir[0] ? mod_dir : fallback;
+}
+
 void UTIL_BuildFileName_N(char *filename, int size, char *arg1, char *arg2)
 {
-   const char * mod_dir = (submod_id == SUBMOD_OP4) ? "gearbox" : "valve";
+   const char * mod_dir = UTIL_JkBottiModDir();
 
    if ((arg1 != NULL) && (arg2 != NULL))
    {

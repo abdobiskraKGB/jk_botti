@@ -69,6 +69,8 @@ typedef struct
    edict_t *dropped;    // flag lying somewhere else
    edict_t *carrier;    // player carrying this flag
    qboolean at_home;
+   qboolean was_at_home;       // at_home on the previous scan
+   edict_t *inferred_carrier;  // took the flag from its base (fallback detection)
 } ag_flag_t;
 
 static ag_flag_t s_flag[3];   // [1] = team1/blue, [2] = team2/red
@@ -307,6 +309,28 @@ int AG_GetTeamNum(edict_t *pEdict)
    if (!stricmp(teamstr, "red"))
       return 2;
 
+   // other team names: position in mp_teamlist (team1 = first entry)
+   char list[256];
+   safe_strcopy(list, sizeof(list), CVAR_GET_STRING("mp_teamlist"));
+
+   int num = 0;
+   char *tok = strtok(list, ";");
+
+   while (tok)
+   {
+      while (*tok == ' ')
+         tok++;
+
+      if (*tok)
+      {
+         num++;
+         if (!stricmp(tok, teamstr))
+            return (num <= 2) ? num : 0;
+      }
+
+      tok = strtok(NULL, ";");
+   }
+
    return 0;
 }
 
@@ -374,6 +398,7 @@ static void AG_ScanObjectives(void)
    for (int team = 1; team <= 2; team++)
    {
       ag_flag_t &f = s_flag[team];
+      f.was_at_home = f.at_home;
       f.base = NULL;
       f.dropped = NULL;
       f.carrier = NULL;
@@ -394,6 +419,13 @@ static void AG_ScanObjectives(void)
          {
             if (pent->free)
                continue;
+
+            // some versions move the flag entity itself onto the carrier
+            if (!FNullEnt(pent->v.aiment) && (pent->v.aiment->v.flags & FL_CLIENT) && IsAlive(pent->v.aiment))
+            {
+               f.carrier = pent->v.aiment;
+               continue;
+            }
 
             if (!f.home_known)
             {
@@ -430,6 +462,52 @@ static void AG_ScanObjectives(void)
             if (!FNullEnt(pOwner) && (pOwner->v.flags & FL_CLIENT) && IsAlive(pOwner))
                s_flag[team].carrier = pOwner;
          }
+      }
+
+      // fallback: the flag left its base and nobody is shown as carrying it:
+      // the enemy player standing at the base took it
+      for (int team = 1; team <= 2; team++)
+      {
+         ag_flag_t &f = s_flag[team];
+
+         if (f.at_home || f.dropped || f.carrier)
+         {
+            f.inferred_carrier = NULL;
+            continue;
+         }
+
+         if (f.inferred_carrier && !IsAlive(f.inferred_carrier))
+            f.inferred_carrier = NULL;
+
+         if (!f.inferred_carrier && f.was_at_home && f.home_known)
+         {
+            edict_t *best = NULL;
+            float best_dist = 160.0f;
+
+            for (int i = 1; i <= gpGlobals->maxClients; i++)
+            {
+               edict_t *p = INDEXENT(i);
+
+               if (FNullEnt(p) || p->free || !(p->v.flags & FL_CLIENT) || !IsAlive(p))
+                  continue;
+
+               int pt = AG_GetTeamNum(p);
+               if (pt == 0 || pt == team)
+                  continue;
+
+               float d = (p->v.origin - f.home).Length();
+               if (d < best_dist)
+               {
+                  best_dist = d;
+                  best = p;
+               }
+            }
+
+            f.inferred_carrier = best;
+         }
+
+         if (f.inferred_carrier)
+            f.carrier = f.inferred_carrier;
       }
    }
    else if (g_ag_mode == AG_MODE_DOM)
